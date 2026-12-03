@@ -1,0 +1,48 @@
+name: Build UK Offline Road Packs
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 1 * *"
+
+permissions:
+  contents: write
+
+jobs:
+  build-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Osmium tools and Python osmium
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osmium-tool
+          python3 -m pip install --upgrade osmium
+
+      - name: Download latest UK OpenStreetMap extract from Geofabrik
+        run: |
+          curl -L --fail --retry 3 -o uk.osm.pbf \
+            https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+
+      - name: Filter drivable UK roads and speed cameras
+        run: |
+          osmium tags-filter uk.osm.pbf \
+            w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link,road \
+            n/highway=speed_camera \
+            n/enforcement=speed_camera,average_speed \
+            -o uk-filtered.osm.pbf
+          rm -f uk.osm.pbf
+
+      - name: Build regional VelocityGuard offline packs
+        run: |
+          python3 build_uk_packs.py uk-filtered.osm.pbf out
+
+      - name: Publish packs to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest UK Offline Road Packs
+          body: Automatically generated UK regional road speed limit and speed camera packs from OpenStreetMap (Geofabrik).
+          files: out/*
